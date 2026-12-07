@@ -92,12 +92,15 @@ describe('authentication', () => {
     await expect(makeClient(fetchImpl).verifyCredentials()).rejects.toThrow(/without a usable access token/);
   });
 
-  it('redacts the access token exactly, and the keys with their pieces', () => {
+  it('redacts the access token exactly, and the keys whole (with their pieces in records only)', () => {
     const { fetchImpl } = stubFetch();
     const client = makeClient(fetchImpl);
     return client.verifyCredentials().then(() => {
       expect(client.redactor.redact(`a ${TOKEN} b`)).toBe('a ‹redacted› b');
-      expect(client.redactor.redact(`x${KEYS.clientSecret.slice(3, 12)}y`)).not.toContain(KEYS.clientSecret.slice(3, 12));
+      expect(client.redactor.redact(`x${KEYS.clientSecret}y`)).toBe('x‹redacted›y');
+      // A piece of a key in what goes back is ordinary data; in a record it is redacted.
+      expect(client.redactor.redact(`x${KEYS.clientSecret.slice(3, 12)}y`)).toBe(`x${KEYS.clientSecret.slice(3, 12)}y`);
+      expect(client.redactor.forRecords.redact(`x${KEYS.clientSecret.slice(3, 12)}y`)).not.toContain(KEYS.clientSecret.slice(3, 12));
       expect(client.redactor.redact(`client_secret: whatever`)).toBe('client_secret: ‹redacted›');
     });
   });

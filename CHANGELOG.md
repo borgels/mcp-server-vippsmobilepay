@@ -1,5 +1,25 @@
 # Changelog
 
+## 0.10.1
+
+- Redaction of answers: only whole secrets and their encoded forms (as they
+  are, URL-encoded, JSON-escaped and, for a key, base64) are removed from
+  what goes back to the caller: results, their data, error texts and the
+  values the host functions return. The system's data is otherwise passed on
+  as it came, and a result is withheld only when it still holds a whole
+  secret. Pieces of a key are redacted only in audit records, log lines and
+  construction errors (`SecretRedactor.forRecords`).
+- `registerPaymentEvents` gives the registration secret on unless it holds a
+  whole secret of the instance (or is exactly an earlier registration's); a
+  secret that only shares some characters with one is given on as it came.
+  `SecretRedactor.sharesWith` is gone.
+- `SecretRedactor.addDerived`: a value derived from a secret and something
+  that is not secret is matched whole only. The Basic credential of
+  accounting keys is added this way, and so is base64 of `key:`.
+- When one secret contains another, the longer one is replaced first.
+- A withheld host answer says "it held a key of this instance".
+- New `test/gateway-whole-secret.test.ts`.
+
 ## 0.10.0
 
 ### Accounting keys

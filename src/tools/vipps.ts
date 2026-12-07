@@ -959,7 +959,7 @@ export function registerTools(server: McpServer, client: RedactingClient): void 
         } catch (error) {
           result = { isError: true, content: [{ type: 'text', text: formatUnknownError(error, client.redactor) }] };
         }
-        // The gateway's last check: a result that still holds a piece of a key is withheld whole.
+        // The gateway's last check: a result that still holds a whole key is withheld whole.
         return leaksSecret(result, client.redactor) ? withheldResult() : result;
       },
     );
