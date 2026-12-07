@@ -112,15 +112,22 @@ describe('gateway error results', () => {
     expect(JSON.stringify(result)).not.toContain('jane@example.com');
   });
 
-  it('drop a request id that holds a piece of a key', async () => {
-    // A key's own hex-looking piece as the id: redaction changes it, and the changed value is no id.
-    const { gw } = gateway(
-      { [PAYMENT]: { status: 500, body: {}, headers: { 'x-request-id': 'deadbeef00112233' } } },
-      { clientSecret: 'deadbeef00112233-zq7k-wv9x-mt4p-0' },
-    );
+  it('drop a request id that holds a key', async () => {
+    // The key itself, in the form of an id: redaction changes it, and the changed value is no id.
+    const key = 'deadbeef00112233aabbccdd';
+    const { gw } = gateway({ [PAYMENT]: { status: 500, body: {}, headers: { 'x-request-id': key } } }, { clientSecret: key });
     const result = await gw.callTool('get_payment', { reference: REFERENCE });
     expect(result.failure).toEqual({ httpStatus: 500, method: 'GET', pathTemplate: '/epayment/v1/payments/{reference}' });
-    expect(JSON.stringify(result)).not.toContain('deadbeef0011');
+    expect(JSON.stringify(result)).not.toContain(key);
+  });
+
+  it('keep a request id that only shares a piece with a key', async () => {
+    const { gw } = gateway(
+      { [PAYMENT]: { status: 500, body: {}, headers: { 'x-request-id': 'deadbeef00112233' } } },
+      { clientSecret: 'deadbeef00112233aabbccdd' },
+    );
+    const result = await gw.callTool('get_payment', { reference: REFERENCE });
+    expect(result.failure).toMatchObject({ httpStatus: 500, requestId: 'deadbeef00112233' });
   });
 
   it('have no metadata when the cause is not the upstream API', async () => {
