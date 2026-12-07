@@ -268,7 +268,7 @@ describe('what a registration answer gives on', () => {
 
   it('withholds an id that is, or holds, the new secret, whatever the secret', async () => {
     for (const value of values) {
-      for (const id of [value, `reg-${value}`.slice(0, 64), `${value.slice(0, 20)}-x`]) {
+      for (const id of [value, `reg-${value}`.slice(0, 64)]) {
         if (!/^[A-Za-z0-9-]{8,64}$/.test(id)) continue;
         const { result, text } = await register({ id, secret: value });
         expect(result, `${id} / ${value}`).toBeInstanceOf(Error);
@@ -278,13 +278,34 @@ describe('what a registration answer gives on', () => {
     }
   });
 
-  it('withholds a secret that is, or shares a piece with, one of the instance\'s keys', async () => {
+  it('gives on an id that only shares a piece with the new secret, as it came', async () => {
+    // The system's id: a text that only shares some characters with the secret is ordinary data.
+    for (const value of values) {
+      const id = `${value.slice(0, 20)}-x`;
+      if (!/^[A-Za-z0-9-]{8,64}$/.test(id)) continue;
+      const { result } = await register({ id, secret: value });
+      expect(result, `${id} / ${value}`).toEqual({ id, secret: value });
+    }
+  });
+
+  it('withholds a secret that is, or holds, one of the instance\'s keys', async () => {
     for (const key of [KEYS.clientSecret, KEYS.clientId, KEYS.subscriptionKey]) {
-      for (const secret of [key, `${key.slice(0, 12)}-new-value-zzzz`, `prefix-${key}`]) {
+      for (const secret of [key, `prefix-${key}`]) {
         const { result, text } = await register({ id: REGISTRATION_ID, secret });
         expect(result, secret.slice(0, 4)).toBeInstanceOf(Error);
         expect(text).not.toContain(key);
         expect(text).not.toContain(key.slice(0, 12));
+      }
+    }
+  });
+
+  it('gives on a secret that only shares a piece with one of the instance\'s keys, as it came', async () => {
+    for (const key of [KEYS.clientSecret, KEYS.clientId, KEYS.subscriptionKey]) {
+      for (const secret of [`${key.slice(0, 12)}-new-value-zzzz`, key.slice(1), key.slice(0, -1)]) {
+        if (secret.length < 16) continue;
+        const { result, text } = await register({ id: REGISTRATION_ID, secret });
+        expect(result, secret.slice(0, 4)).toEqual({ id: REGISTRATION_ID, secret });
+        expect(text).not.toContain(key);
       }
     }
   });
@@ -301,7 +322,7 @@ describe('what a registration answer gives on', () => {
 });
 
 describe('a registration answer, refused or not, never lets its secret out later', () => {
-  const S = 'Lm4_Nq7-Rt2_Vx9-Kp3_Hz6';
+  const S = 'Lm4-Nq7-Rt2-Vx9-Kp3-Hz6';
   /** An instance whose registration answers `answer`, and whose every later answer carries S where a text can stand. */
   const instance = (answer: unknown) => {
     const records: unknown[] = [];
@@ -329,7 +350,7 @@ describe('a registration answer, refused or not, never lets its secret out later
   it.each([
     ['an id that is not an id', { id: '../x', secret: S }],
     ['no id', { secret: S }],
-    ['an id that is the secret', { id: S.replace(/_/g, '-'), secret: S }],
+    ['an id that is the secret', { id: S, secret: S }],
     ['a secret too short to be one', { id: REGISTRATION_ID, secret: S.slice(0, 12) }],
     ['the secret inside a list', { id: REGISTRATION_ID, secret: [S] }],
     ['the secret inside an object', { id: REGISTRATION_ID, secret: { value: S } }],
@@ -344,11 +365,15 @@ describe('a registration answer, refused or not, never lets its secret out later
     for (const piece of [S, S.slice(0, 12), S.slice(6, 18)]) expect(text).not.toContain(piece);
   });
 
-  it('masks it when the answer is refused because the secret shares a piece with a key', async () => {
-    const value = `${KEYS.clientSecret.slice(0, 10)}${S}`;
+  it('masks it when the answer is refused because the secret holds a key', async () => {
+    const value = `${KEYS.clientSecret}${S}`;
     const { gw, records } = instance({ id: REGISTRATION_ID, secret: value });
     await expect(gw.registerPaymentEvents(ADDRESS, ['epayments.payment.captured.v1'])).rejects.toThrow(/withheld/);
-    expect(await afterwards(gw, records)).not.toContain(S);
+    const text = await afterwards(gw, records);
+    expect(text).not.toContain(KEYS.clientSecret);
+    expect(text).not.toContain(value);
+    // S alone is only a piece of the refused value: the system's data, passed on as it came.
+    expect(text).toContain(S);
   });
 });
 
@@ -368,14 +393,20 @@ describe('a registration secret that is or holds another secret of the instance'
     ['is', () => ISSUED_VALUE],
     ['starts with', () => `${ISSUED_VALUE}-more`],
     ['holds', () => `pre-${ISSUED_VALUE}-post`],
-    ['is a piece of', () => ISSUED_VALUE.slice(2, 18)],
-    ['wraps a piece of', () => `pre-${ISSUED_VALUE.slice(2, 18)}-post`],
-    ['wraps a short piece of', () => `zz-${ISSUED_VALUE.slice(5, 12)}-zzzzzzzzzz`],
   ])('withholds a secret that %s the access token', async (_how, secret) => {
     const gw = register([{ id: REGISTRATION_ID, secret: secret() }]);
     const error = await gw.registerPaymentEvents(ADDRESS, ['epayments.payment.captured.v1']).catch((e: unknown) => e as Error);
     expect(error).toBeInstanceOf(Error);
     expect(String((error as Error).message)).not.toContain(ISSUED_VALUE.slice(2, 18));
+  });
+
+  it.each([
+    ['is a piece of', () => ISSUED_VALUE.slice(2, 18)],
+    ['wraps a piece of', () => `pre-${ISSUED_VALUE.slice(2, 18)}-post`],
+    ['wraps a short piece of', () => `zz-${ISSUED_VALUE.slice(5, 12)}-zzzzzzzzzz`],
+  ])('gives on a secret that only %s the access token, as it came', async (_how, secret) => {
+    const gw = register([{ id: REGISTRATION_ID, secret: secret() }]);
+    expect(await gw.registerPaymentEvents(ADDRESS, ['epayments.payment.captured.v1'])).toEqual({ id: REGISTRATION_ID, secret: secret() });
   });
 
   it('withholds the access token of the helpers too (a token the keys also resemble)', async () => {
@@ -387,12 +418,19 @@ describe('a registration secret that is or holds another secret of the instance'
   it.each([
     ['starts with', `${FIRST}-and-more`],
     ['holds', `zz-${FIRST}-zz`],
-    ['is a piece of', FIRST.slice(2, 18)],
-    ['wraps a piece of', `pre-${FIRST.slice(2, 18)}-post`],
   ])('withholds a new secret that %s an earlier registration secret', async (_how, secret) => {
     const gw = register([{ id: REGISTRATION_ID, secret: FIRST }, { id: 'reg-fjord-two', secret }]);
     expect((await gw.registerPaymentEvents(ADDRESS, ['epayments.payment.captured.v1'])).secret).toBe(FIRST);
     await expect(gw.registerPaymentEvents(ADDRESS, ['epayments.payment.authorized.v1'])).rejects.toThrow(/withheld/);
+  });
+
+  it.each([
+    ['is a piece of', FIRST.slice(2, 18)],
+    ['wraps a piece of', `pre-${FIRST.slice(2, 18)}-post`],
+  ])('gives on a new secret that only %s an earlier registration secret, as it came', async (_how, secret) => {
+    const gw = register([{ id: REGISTRATION_ID, secret: FIRST }, { id: 'reg-fjord-two', secret }]);
+    expect((await gw.registerPaymentEvents(ADDRESS, ['epayments.payment.captured.v1'])).secret).toBe(FIRST);
+    expect(await gw.registerPaymentEvents(ADDRESS, ['epayments.payment.authorized.v1'])).toEqual({ id: 'reg-fjord-two', secret });
   });
 
   it('gives on exactly the same earlier registration secret again: a repeat', async () => {

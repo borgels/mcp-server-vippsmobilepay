@@ -2,7 +2,7 @@ import { createHash, createHmac, randomBytes, randomUUID } from 'node:crypto';
 import { accessSync, constants, statSync } from 'node:fs';
 import { appendFile } from 'node:fs/promises';
 import { dirname } from 'node:path';
-import { VippsHttpError, failureMetadata, formatUnknownError, redactDeep, redactSecrets, type FailureMetadata, type SecretRedactor } from '../errors.js';
+import { VippsHttpError, failureMetadata, formatUnknownError, redactDeep, redactSecrets, type FailureMetadata, type Redactor, type SecretRedactor } from '../errors.js';
 import { STDERR_WITHHELD, withheldAuditRecord } from '../fallbacks.js';
 import { leaksSecret } from '../key-admission.js';
 import { ConfigError, readEnvString } from '../config-env.js';
@@ -35,7 +35,7 @@ const MAX_AUDIT_MESSAGE_LENGTH = 200;
  */
 export function auditErrorSummary(
   error: unknown,
-  redactor?: SecretRedactor,
+  redactor?: Redactor,
 ): { httpStatus?: number; message: string; failure?: Omit<FailureMetadata, 'httpStatus'> } {
   const metadata = failureMetadata(error);
   const { httpStatus, ...failure } = metadata ?? {};
@@ -106,8 +106,9 @@ export async function writeAuditEvent(
   if (!sink && !auditPath) {
     return;
   }
-  // One redactor for the record and for every failure message: the caller's, else the call scope's.
-  const redactor = options.redactor ?? currentRedactor();
+  // One redactor for the record and for every failure message: the caller's, else the call scope's. A record and a
+  // log line never go back to the caller, so here every piece of a secret is redacted too (forRecords).
+  const redactor = (options.redactor ?? currentRedactor())?.forRecords;
   // The sink check (src/key-admission.ts), on each record and line in its final form.
   const leaks = (value: unknown) => redactor !== undefined && leaksSecret(value, redactor);
   const stderrLine = (line: string) => process.stderr.write(`${leaks(line) ? STDERR_WITHHELD : line}\n`);

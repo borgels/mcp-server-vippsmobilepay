@@ -58,7 +58,7 @@ export const DEFAULT_PLUGIN_VERSION = '0';
  * given with systemVersion, and a version is never given without its name.
  *
  * The values go to Vipps MobilePay in clear on every request, outside the credential headers, so none may hold a
- * secret of the instance or a piece of one (`secrets`, the client's redactor). The refusal names the option, never
+ * secret of the instance or a piece of one (`secrets`, the client's redactor for records). The refusal names the option, never
  * the value.
  */
 export function systemHeaders(
@@ -426,7 +426,8 @@ export class VippsMobilePayClient implements UpstreamClient {
       }
       if (this.clientId && this.clientSecret) {
         this.basicCredentials = Buffer.from(`${this.clientId}:${this.clientSecret}`, 'utf8').toString('base64');
-        this.redactor.addSecret(this.basicCredentials);
+        // Its beginning is base64 of the client id: matched whole only.
+        this.redactor.addDerived(this.basicCredentials);
       }
     }
 
@@ -435,7 +436,8 @@ export class VippsMobilePayClient implements UpstreamClient {
     assertSafeBaseUrl(this.baseUrl, options.allowCustomBaseUrl ?? readEnvBoolean('VIPPS_ALLOW_CUSTOM_BASE_URL', false, env));
 
     // After the keys are in the redactor: no header value may hold one of them.
-    this.systemHeaders = systemHeaders(options, this.redactor);
+    // The host's own settings, checked once here by piece (forRecords): they go to Vipps MobilePay in clear.
+    this.systemHeaders = systemHeaders(options, this.redactor.forRecords);
 
     this.fetchImpl = options.fetchImpl ?? fetch;
     this.timeoutMs = intOption('timeoutMs', options.timeoutMs, 'VIPPS_TIMEOUT_MS', 30_000, 1, MAX_TIMER_MS);

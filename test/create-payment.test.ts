@@ -526,13 +526,22 @@ describe('create_payment creates a request', () => {
     expect(data(await gw.callTool('create_payment', byQr))).toMatchObject({ created: true, state: 'CREATED', qrCode: null });
   });
 
-  it('withholds the whole result when the address holds a piece of a key or the access token', async () => {
-    for (const piece of [KEYS.clientSecret, KEYS.subscriptionKey.slice(4, 20), TOKEN]) {
+  it('withholds the whole result when the address holds a key or the access token', async () => {
+    for (const piece of [KEYS.clientSecret, KEYS.subscriptionKey, TOKEN]) {
       const { gw } = gateway({ [CREATE]: { status: 201, body: { redirectUrl: `https://landing.example/?token=${piece}`, reference: REFERENCE } }, [READ]: { status: 404 } }, WRITES);
       const result = await gw.callTool('create_payment', byLink);
       expect(result.isError).toBe(true);
       expectNothingLeaks(result, [piece, 'landing.example']);
     }
+  });
+
+  it('returns an address that only shares a piece with a key as it came', async () => {
+    const piece = KEYS.subscriptionKey.slice(4, 20);
+    const { gw } = gateway({ [CREATE]: { status: 201, body: { redirectUrl: `https://landing.example/?token=${piece}`, reference: REFERENCE } }, [READ]: { status: 404 } }, WRITES);
+    const result = await gw.callTool('create_payment', byLink);
+    expect(result.isError).toBeFalsy();
+    expect(JSON.stringify(result.structuredContent)).toContain(`https://landing.example/?token=${piece}`);
+    expect(JSON.stringify(result)).not.toContain('‹redacted›');
   });
 
   it('returns the link whole over the MCP server too', async () => {

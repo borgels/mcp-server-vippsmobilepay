@@ -418,16 +418,19 @@ export function createVippsMobilePayGateway(options: VippsGatewayOptions | Vipps
     guard = new SecretRedactor();
     for (const name of required) guard.addSecret(admitted[name]);
     if (accounting) {
-      // The two keys are also sent joined, as HTTP Basic credentials: that form is a secret of the instance too.
-      guard.addSecret(Buffer.from(`${admitted.clientId}:${admitted.clientSecret}`, 'utf8').toString('base64'));
+      // The two keys are also sent joined, as HTTP Basic credentials: that form is a secret of the instance too. Its
+      // beginning is base64 of the client id, so it is matched whole only (addDerived).
+      guard.addDerived(Buffer.from(`${admitted.clientId}:${admitted.clientSecret}`, 'utf8').toString('base64'));
     }
+    // Our own fixed texts, the tool list and a construction error are checked by piece (forRecords): none of them
+    // holds text from a caller or from the system.
     // The fixed outputs of the sink check (src/fallbacks.ts) must hold no piece of a key.
-    if (leaksSecret(fixedOutputs(), guard)) {
+    if (leaksSecret(fixedOutputs(), guard.forRecords)) {
       throw new ConfigError(keyRefusedText(''));
     }
     const gateway = buildGateway(options as VippsGatewayOptions, admitted, accounting);
     // The tool list leaves the gateway as it is: a key that shares a piece with it is refused.
-    if (leaksSecret(gateway.tools, guard)) {
+    if (leaksSecret(gateway.tools, guard.forRecords)) {
       throw new ConfigError(keyRefusedText(''));
     }
     return gateway;
@@ -435,13 +438,13 @@ export function createVippsMobilePayGateway(options: VippsGatewayOptions | Vipps
     const raw = error instanceof Error ? error.message : String(error);
     let message = raw;
     if (guard) {
-      message = guard.redact(raw);
-      if (leaksSecret(message, guard)) message = keyRefusedText('');
+      message = guard.forRecords.redact(raw);
+      if (leaksSecret(message, guard.forRecords)) message = keyRefusedText('');
     }
     // A fresh error in final form: no cause, a stack without frames, and name, message and stack masked against
     // every key given. Then the sink check on the finished object.
     const final = sealedError(error instanceof ConfigError ? new ConfigError(message) : new Error(message), ...secrets);
-    if (guard && leaksSecret(final, guard)) {
+    if (guard && leaksSecret(final, guard.forRecords)) {
       throw sealedError(new ConfigError(keyRefusedText('')), ...secrets);
     }
     throw final;
@@ -496,7 +499,8 @@ function buildGateway(options: VippsGatewayOptions, secrets: Partial<Record<Secr
   const givenSigningValues = new Set<string>();
   /**
    * What a host function returns, as a tool result is returned: with this instance's secrets redacted everywhere, then
-   * the sink check. A value that still holds a piece of a secret is withheld whole, as a failure in our own words.
+   * the sink check. A value that still holds a whole secret is withheld whole, as a failure in our own words. A value
+   * that only shares some characters with a secret is the system's data and is given on as it came.
    */
   const guarded = <T>(value: T): T => {
     if (withholdAll) throw new Error(HOST_ANSWER_WITHHELD);
@@ -532,13 +536,14 @@ function buildGateway(options: VippsGatewayOptions, secrets: Partial<Record<Secr
     /**
      * Host only, never a tool: register `address` (https, the host's own) for this sales unit's ePayment `events`.
      * Returns the registration's id and the secret that signs every event sent there; the secret is given only here, only
-     * when it shares nothing with a secret the instance already knows (or is exactly an earlier registration's), and
+     * when it does not hold a whole secret the instance already knows (or is exactly an earlier registration's), and
      * the instance masks it from the moment the answer arrives, also when the answer is then refused. Registering the same address and set of events again sends the same operation
      * key (Vipps MobilePay does not document it for this API).
      */
     registerPaymentEvents(address: string, events: readonly PaymentEvent[]): Promise<WebhookRegistration> {
-      // The secret is the one value given on unmasked, because it is what the host asked for, and only when it is new to
-      // this instance's keys: one that shares a piece with a key is withheld (it may be an echo of the key). The same
+      // The secret is the one value given on unmasked, because it is what the host asked for, and only when it does not
+      // hold a whole secret of this instance (it would be an echo of the key); one that only shares some characters with
+      // a key is the system's value and goes on as it came. The same
       // secret as an earlier registration of this instance is a repeat and goes on. It is masked from here on, before
       // the rest of the answer is checked, so an id that holds it is withheld too; and from then on everywhere: every
       // later error, failure metadata, result, host value and audit record.
@@ -553,7 +558,7 @@ function buildGateway(options: VippsGatewayOptions, secrets: Partial<Record<Secr
             try {
               if (signing.incomplete) withholdAll = true;
               const value = signing.value;
-              mayGiveOn = value !== undefined && (givenSigningValues.has(value) || !redactor.sharesWith(value));
+              mayGiveOn = value !== undefined && (givenSigningValues.has(value) || !redactor.matches(value));
               for (const text of signing.texts) redactor.addSecret(text);
             } catch (error) {
               // Masking that did not finish: nothing more leaves this instance.
@@ -566,9 +571,8 @@ function buildGateway(options: VippsGatewayOptions, secrets: Partial<Record<Secr
         if (withholdAll) throw new Error(HOST_ANSWER_WITHHELD);
         if (!mayGiveOn) throw new Error(HOST_ANSWER_WITHHELD);
         givenSigningValues.add(registration.secret);
-        // The rest of the answer, the id, as any other value the instance returns: one that holds a secret or a piece of
-        // one (by the redactor, as for a tool result) is withheld. The stricter sharesWith is for the value given on
-        // unmasked only; an id is not given on unmasked.
+        // The rest of the answer, the id, as any other value the instance returns: one that holds a whole secret (by the
+        // redactor, as for a tool result, the registration's own secret included) is withheld.
         const { id } = guarded({ id: registration.id });
         if (id !== registration.id || redactor.matches(registration.id)) throw new Error(HOST_ANSWER_WITHHELD);
         return { id, secret: registration.secret };
@@ -599,7 +603,10 @@ function buildGateway(options: VippsGatewayOptions, secrets: Partial<Record<Secr
     },
     callTool(toolName: string, input: GatewayJsonObject = {}, context?: GatewayCallContext): Promise<GatewayToolResult> {
       // The whole result, text and data (keys included, numbers by their string form), with this instance's secrets
-      // redacted, then the sink check: a result that holds a piece of a key anywhere is withheld whole.
+      // redacted, then the sink check: a result that still holds a whole key anywhere is withheld whole. Only a whole
+      // secret (as it is, URL-encoded, JSON-escaped or base64) is matched here, never a piece of one: the system's data
+      // is passed on as it came, and a text that only shares some characters with a key is ordinary data. Pieces are
+      // redacted in audit records only (SecretRedactor.forRecords).
       return underPolicy(() =>
         runCall(toolName, input, context).then(result => {
           if (withholdAll) return withheldResult();
@@ -648,8 +655,8 @@ function buildGateway(options: VippsGatewayOptions, secrets: Partial<Record<Secr
   }
 }
 
-/** A host function's value that held a piece of a secret after redaction: withheld whole. */
-const HOST_ANSWER_WITHHELD = 'The answer from Vipps MobilePay was withheld: it held a piece of a key of this instance.';
+/** A host function's value that held a whole secret after redaction: withheld whole. */
+const HOST_ANSWER_WITHHELD = 'The answer from Vipps MobilePay was withheld: it held a key of this instance.';
 
 /** The connection check: with accounting keys its failures carry an outcome in their data. */
 const CONNECTION_CHECK = `${TOOL_PREFIX}check_connection`;
