@@ -133,7 +133,7 @@ describe('audit records', () => {
 });
 
 describe('SecretRedactor', () => {
-  const KEY = 'Zq7pX2vK9mWb4TnR8yLc3HdJ6fGs1QeU';
+  const KEY = 'Zq7pX2vK9mWb4TnR8yLc3HdJ6fGs1QeU'; // gitleaks:allow
 
   it('matches and redacts whole secrets only; forRecords also takes every piece', () => {
     const redactor = new SecretRedactor().addSecret(KEY);
@@ -202,7 +202,7 @@ describe('SecretRedactor', () => {
 describe('the Basic credential of accounting keys', () => {
   // Made-up accounting keys without a repeating pattern, so that only the credential itself can match.
   const ID = 'Kd8Rw3Nz6Tq1Vb5Xm9Lc2Hp7Ga4';
-  const SECRET = 'Yf2Js7Pe4Wu9Mh1Ck6Zr3Bn8Qx5';
+  const SECRET = 'Yf2Js7Pe4Wu9Mh1Ck6Zr3Bn8Qx5'; // gitleaks:allow
   const client = () =>
     makeClient(stubFetch().fetchImpl, {
       clientId: ID,
