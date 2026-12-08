@@ -1,4 +1,4 @@
-// What goes back to the caller is matched against whole secrets only (README, "Threat model"). The system's data is
+// What goes back to the caller is matched against whole secrets only (docs/security.md, "Threat model"). The system's data is
 // passed on as it came: a text that only shares some characters with a key, the access token or a registration secret
 // is ordinary data, so nothing in it is replaced and nothing is withheld, and the answer is the same whatever the keys
 // of the instance. The whole secret, in each of its forms (as it is, URL-encoded, JSON-escaped, base64), is still
