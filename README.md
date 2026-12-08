@@ -103,7 +103,7 @@ Set `VIPPS_ENVIRONMENT=production` for real data, and `VIPPS_ENABLE_WRITES=true`
 
 - Every caller acts with the rights of one set of keys. Put per-user access control in a gateway in front of the server.
 - The keys are sent only to the Vipps MobilePay API hosts, and are kept out of errors, logs, the audit log and every result.
-- Text from Vipps MobilePay (references, descriptions, metadata) is treated as data, not as instructions.
+- Text from Vipps MobilePay (references, descriptions, metadata) is written by merchants, integrations and customers and is untrusted input; results that carry it label it as data, not instructions.
 - A payment reference or product name can still hold personal data, which reaches the language model your client uses.
 
 The security model and threat model are in [docs/security.md](docs/security.md). Report vulnerabilities as described in [SECURITY.md](SECURITY.md).
