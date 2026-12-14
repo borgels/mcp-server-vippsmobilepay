@@ -43,6 +43,7 @@ const SAMPLES: Record<string, GatewayJsonObject> = {
   list_ledgers: {},
   get_funds_summary: { ledgerId: '302321', fromDate: '2026-11-01', toDate: '2026-11-02' },
   list_transactions: { ledgerId: '302321', fromDate: '2026-11-01', toDate: '2026-11-01', topic: 'fees' },
+  sales_by_day: { fromDate: '2026-11-01', toDate: '2026-11-02' },
   list_sales: { ledgerId: '302321', ledgerDate: '2026-11-01' },
   get_sale: { ledgerId: '302321', reference: 'fjord-salg-10042' },
   get_payment: { reference: 'fjord-order-10042' },
@@ -152,6 +153,7 @@ describe('tool catalog', () => {
         riskLevel: entry.riskLevel,
         enabledByDefault: entry.enabledByDefault,
         inputSchema: entry.inputSchema,
+        ...(entry.outputSchema ? { outputSchema: entry.outputSchema } : {}),
       });
     }
   });
@@ -163,6 +165,7 @@ describe('tool catalog', () => {
       list_ledgers: 'read',
       get_funds_summary: 'read',
       list_transactions: 'read',
+      sales_by_day: 'read',
       list_sales: 'read',
       get_sale: 'read',
       get_payment: 'read',
@@ -265,12 +268,12 @@ describe('tool catalog', () => {
         // The order details are read by the reference of a payment or by the id of a charge: one of the two requests
         // (both tested in lookups.test.ts). A sale is read by one of its two references (accounting.test.ts).
         // The ledger list is read for every call with accounting keys (the owner binding), and with the merchant's
-        // own keys only by list_ledgers.
+        // own keys only by list_ledgers and sales_by_day.
         const conditional = [
           ...(['capture_payment', 'refund_payment'].includes(entry.name) ? ['GET /epayment/v1/payments/{reference}/events'] : []),
           ...(entry.name === 'get_receipt' ? ['GET /order-management/v2/RECURRING/{chargeId}'] : []),
           ...(entry.name === 'get_sale' ? ['GET /sales/report/v1/ledgers/{ledgerId}/psp-references/{pspReference}'] : []),
-          ...(keyType === 'merchant' && entry.name !== 'list_ledgers' ? [LEDGER_LIST] : []),
+          ...(keyType === 'merchant' && entry.name !== 'list_ledgers' && entry.name !== 'sales_by_day' ? [LEDGER_LIST] : []),
         ];
         const expected = (entry.name === 'list_transactions' ? declared.filter(item => !item.includes('/funds/')) : declared).filter(
           item => !conditional.includes(item),
@@ -279,8 +282,8 @@ describe('tool catalog', () => {
         if (keyType === 'accounting') expect(made, entry.name).toContain(LEDGER_LIST);
       }
     }
-    // Every tool once, and the three Report tools and the connection check once more with accounting keys.
-    expect(runs).toBe(vippsToolCatalog.length + 4);
+    // Every tool once, and the four Report tools and the connection check once more with accounting keys.
+    expect(runs).toBe(vippsToolCatalog.length + 5);
   });
 });
 

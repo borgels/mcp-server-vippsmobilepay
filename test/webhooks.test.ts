@@ -177,6 +177,7 @@ const SAMPLES: Record<string, GatewayJsonObject> = {
   list_ledgers: {},
   get_funds_summary: { ledgerId: '302321', fromDate: '2026-11-01', toDate: '2026-11-02' },
   list_transactions: { ledgerId: '302321', fromDate: '2026-11-01', toDate: '2026-11-01', topic: 'fees' },
+  sales_by_day: { fromDate: '2026-11-01', toDate: '2026-11-02' },
   get_payment: { reference: 'fjord-order-10042' },
   list_agreements: { status: 'STOPPED' },
   get_agreement: { agreementId: 'agr_7TqP2m' },

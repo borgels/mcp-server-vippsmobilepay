@@ -103,7 +103,7 @@ function entry(overrides: Record<string, unknown> = {}) {
   };
 }
 
-const ACCOUNTING_TOOLS = ['check_connection', 'list_ledgers', 'get_funds_summary', 'list_transactions', 'list_sales', 'get_sale'];
+const ACCOUNTING_TOOLS = ['check_connection', 'list_ledgers', 'get_funds_summary', 'list_transactions', 'sales_by_day', 'list_sales', 'get_sale'];
 
 const SAMPLES: Record<string, GatewayJsonObject> = {
   list_ledgers: {},
@@ -123,7 +123,7 @@ describe('accounting keys: instance', () => {
   });
 
   it('does not offer the Sales tools with the merchant’s own keys or partner keys', () => {
-    for (const entry of vippsToolCatalog.filter(item => item.name.includes('sale') && !item.name.includes('sales_unit'))) {
+    for (const entry of vippsToolCatalog.filter(item => item.name.includes('sale') && !item.name.includes('sales_unit') && item.name !== 'sales_by_day')) {
       expect(entry.keyTypes).toEqual(['accounting']);
     }
   });

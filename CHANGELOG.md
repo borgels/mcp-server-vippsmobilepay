@@ -1,5 +1,23 @@
 # Changelog
 
+## 0.11.0
+
+- New read tool `sales_by_day`: what has been sold per day, for up to 31
+  days (`fromDate` and `toDate`, or `days`, default the last 7 days up to and
+  including today in Denmark). It reads the funds ledger of the Report API for
+  every ledger the keys can read (with accounting keys every ledger of the
+  organisation of the call) and sums them. A sale is a `capture` entry,
+  counted with the amount captured (VAT included, fees not taken off);
+  refunds are not subtracted, and fees and payouts are not counted. Sums are
+  in the currency with the most sales; sales in another currency are counted
+  in `notInCurrency`. `complete` is false when the period held more than 200
+  pages or a ledger could not be attributed to the organisation. Merchant or
+  accounting keys.
+- The first tool with a fixed answer form: `outputSchema` in the tool
+  definition (gateway `tools`, the catalog and MCP), the data as
+  `structuredContent` and the same JSON as the text. Amounts in that form are
+  in major units with at most two decimals, summed in minor units.
+
 ## 0.10.1
 
 - Redaction of answers: only whole secrets and their encoded forms (as they

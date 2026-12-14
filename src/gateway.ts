@@ -28,6 +28,7 @@ import { fixedOutputs, withheldResult } from './fallbacks.js';
 import { admitsKey, keyRefusedText, leaksSecret, sealedError } from './key-admission.js';
 import {
   auditRejectedCall,
+  compactJson,
   connectionFailureOutcome,
   enabledTools,
   executeTool,
@@ -104,6 +105,12 @@ export interface GatewayToolDefinition {
   riskLevel: GatewayRiskLevel;
   enabledByDefault: boolean;
   inputSchema: GatewayJsonObject;
+  /**
+   * The fixed form of the tool's answer (MCP outputSchema), as JSON Schema with an object root, on the tools whose
+   * answer the server composes itself (sales_by_day). A successful call returns its data as `structuredContent` in
+   * this form, and its text is the same JSON. Absent on the tools that pass Vipps MobilePay's records on.
+   */
+  outputSchema?: GatewayJsonObject;
 }
 
 /**
@@ -149,6 +156,8 @@ export interface GatewayToolCatalogEntry {
   readonly riskLevel: GatewayRiskLevel;
   readonly enabledByDefault: boolean;
   readonly inputSchema: { readonly [key: string]: GatewayReadonlyJsonValue };
+  /** The fixed form of the tool's answer, when it has one (see GatewayToolDefinition.outputSchema). */
+  readonly outputSchema?: { readonly [key: string]: GatewayReadonlyJsonValue };
   readonly upstream: readonly GatewayUpstreamOperation[];
   /** True when the tool can read more than its name says. False for every tool here. */
   readonly broad: boolean;
@@ -259,18 +268,22 @@ export type VippsChangeResolution =
  * hex key can hold (test/fixed-corpus.test.ts).
  */
 function toGatewayJsonSchema(tool: ToolDefinition): GatewayJsonObject {
-  const { $schema: _ignored, ...schema } = z.toJSONSchema(tool.inputSchema, {
-    io: 'input',
+  return jsonSchemaOf(tool.inputSchema, 'input');
+}
+
+function jsonSchemaOf(schema: z.ZodType, io: 'input' | 'output'): GatewayJsonObject {
+  const { $schema: _ignored, ...json } = z.toJSONSchema(schema, {
+    io,
     unrepresentable: 'any',
     override: ctx => {
-      const json = ctx.jsonSchema as Record<string, unknown>;
-      delete json.format;
+      const node = ctx.jsonSchema as Record<string, unknown>;
+      delete node.format;
       for (const bound of ['minimum', 'maximum', 'exclusiveMinimum', 'exclusiveMaximum']) {
-        if (typeof json[bound] === 'number' && Math.abs(json[bound]) >= 100_000) delete json[bound];
+        if (typeof node[bound] === 'number' && Math.abs(node[bound]) >= 100_000) delete node[bound];
       }
     },
   }) as Record<string, unknown>;
-  return schema as GatewayJsonObject;
+  return json as GatewayJsonObject;
 }
 
 function stripPrefix(name: string): string {
@@ -289,6 +302,7 @@ function toGatewayDefinition(tool: ToolDefinition): GatewayToolDefinition {
     riskLevel: riskLevel(tool),
     enabledByDefault: tool.annotations.readOnlyHint,
     inputSchema: toGatewayJsonSchema(tool),
+    ...(tool.outputSchema ? { outputSchema: jsonSchemaOf(tool.outputSchema, 'output') } : {}),
   };
 }
 
@@ -639,6 +653,8 @@ function buildGateway(options: VippsGatewayOptions, secrets: Partial<Record<Secr
         return errorResult(redactor.redact(reason));
       }
       const data = await executeTool(tool, client, parsed.data as Record<string, unknown>, context ?? undefined);
+      // A tool with a fixed form: the text is the JSON of the data, so a client that reads only the text has it all.
+      if (tool.outputSchema) return jsonResult(compactJson(data), data);
       // What the answer lacks and why goes into the text too, not only into the data: a reader of the text alone
       // must not take a part for the whole.
       const note = tool.resultNote?.(data);

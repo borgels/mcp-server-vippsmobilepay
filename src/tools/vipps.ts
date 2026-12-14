@@ -48,6 +48,7 @@ import {
 } from '../vipps/recurring.js';
 import { fundsSummary, listLedgers, listTransactions, MAX_REPORT_DAYS, MAX_TRANSACTIONS, periodNoteOf } from '../vipps/reports.js';
 import { getSale, listSales, MAX_SALES } from '../vipps/sales.js';
+import { readSalesByDay, SALES_DEFAULT_DAYS, SALES_MAX_PAGES, salesByDayOutput, salesPeriodError } from '../vipps/sales-by-day.js';
 import { getSalesUnit, listSalesUnits } from '../vipps/sales-units.js';
 import {
   checkInputPolicy,
@@ -163,6 +164,11 @@ export interface ToolDefinition<S extends z.ZodRawShape = z.ZodRawShape> {
   annotations: ToolAnnotations;
   /** Whether the result carries upstream content (vs. server metadata). */
   returnsUpstreamContent: boolean;
+  /**
+   * The fixed form of the answer (MCP outputSchema), on the tools whose answer the server composes itself: the result
+   * then carries the data as structuredContent in this form, and its text is the same JSON.
+   */
+  outputSchema?: z.ZodObject;
   /** Short human-readable summary used by the gateway result text. */
   summary: string;
   /** What a result lacks and why, in this server's own words, added to the gateway result text; undefined when nothing. */
@@ -356,6 +362,30 @@ export const VIPPS_TOOLS: ToolDefinition[] = [
     keyTypes: REPORT_KEYS,
     check: checkPeriod,
     handler: async (client, input) => listTransactions(client, input),
+  }),
+  defineTool({
+    name: 'vipps_sales_by_day',
+    title: 'Sales per day (Vipps MobilePay)',
+    description: `What has been sold per day: for every ledger the keys can read (with accounting keys every ledger of the organisation of the call, so every sales unit the access covers, summed), the gross sum and the number of sales for each ledger date from fromDate to toDate (both included, at most ${MAX_REPORT_DAYS} days), or, with days, for that many days up to and including today in Denmark (default ${SALES_DEFAULT_DAYS}). A sale is a capture entry of the funds ledger in the Report API: a payment captured to the business, counted with the amount captured (VAT included, fees not taken off). Refunds are not subtracted, and fees and payouts are not counted. A ledger date is the business's own day in Vipps MobilePay (midnight to midnight in the merchant's time zone). Amounts are in major units of the currency with the most sales (DKK, NOK or EUR); sales in another currency are counted in notInCurrency and left out of the sums. byDay has every date of the period, also days without sales; a date not closed yet counts the sales registered so far, and a date that has not begun has none. complete is false when the period held more than ${SALES_MAX_PAGES} pages (the sums then cover those read) or a ledger could not be attributed to the organisation. Only sums; no references, customers or payment details. Not with partner keys.`,
+    inputShape: {
+      fromDate: dateSchema.optional().describe('First ledger date, YYYY-MM-DD; with toDate.'),
+      toDate: dateSchema.optional().describe(`Last ledger date, YYYY-MM-DD; with fromDate. At most ${MAX_REPORT_DAYS} days counting both ends.`),
+      days: z
+        .number()
+        .int()
+        .min(1)
+        .max(MAX_REPORT_DAYS)
+        .optional()
+        .describe(`Instead of fromDate and toDate: this many days up to and including today (default ${SALES_DEFAULT_DAYS}).`),
+    },
+    annotations: READ_TOOL_ANNOTATIONS,
+    returnsUpstreamContent: false,
+    outputSchema: salesByDayOutput,
+    summary: 'Summed the sales per day.',
+    upstream: [{ access: 'read', method: 'GET', path: '/report/v2/ledgers/{ledgerId}/funds/dates/{ledgerDate}' }, LEDGER_LIST],
+    keyTypes: REPORT_KEYS,
+    check: salesPeriodError,
+    handler: async (client, input) => readSalesByDay(client, input),
   }),
   defineTool({
     name: 'vipps_list_sales',
@@ -947,10 +977,11 @@ export function registerTools(server: McpServer, client: RedactingClient): void 
         title: tool.title,
         description: tool.description,
         inputSchema: tool.inputSchema,
+        ...(tool.outputSchema ? { outputSchema: tool.outputSchema } : {}),
         annotations: tool.annotations,
       },
       async (input: Record<string, unknown>) => {
-        let result: { content: Array<{ type: 'text'; text: string }>; isError?: true };
+        let result: { content: Array<{ type: 'text'; text: string }>; structuredContent?: Record<string, unknown>; isError?: true };
         try {
           const data = await runInCallScope({ redactor: client.redactor }, () => executeTool(tool, client, input));
           // Upstream data can echo a key or the token, in values or in object keys: redacted as data before it
@@ -1154,5 +1185,6 @@ function mcpToolResult(tool: ToolDefinition, data: unknown) {
   if (tool.returnsUpstreamContent) {
     content.push({ type: 'text', text: UNTRUSTED_RESULT_NOTE });
   }
-  return { content };
+  // A tool with a fixed form gives its data as structuredContent too, in that form.
+  return tool.outputSchema ? { content, structuredContent: data as Record<string, unknown> } : { content };
 }
