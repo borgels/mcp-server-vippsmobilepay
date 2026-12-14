@@ -14,6 +14,7 @@ Amounts are in minor units (øre, cent): 125,50 kr is `12550`.
 | `vipps_list_ledgers` | read | Settlement ledgers with currency and the sales units they settle for. With the merchant's own keys the payout account is shown as its last four characters; with accounting keys only the organisation's ledgers, and nothing of the payout account. Not with partner keys. |
 | `vipps_get_funds_summary` | read | Totals of the funds ledger for up to 31 days, per date and in all: sales, refunds, fees retained, payouts, balance before and after. Merchant or accounting keys. |
 | `vipps_list_transactions` | read | Every entry of the funds or fees ledger for up to 31 days. Merchant or accounting keys. |
+| `vipps_sales_by_day` | read | Sales per day for up to 31 days (default the last 7 up to today), summed over every ledger the keys can read: the captures of the funds ledger, gross, refunds not subtracted, in the currency with the most sales. A fixed answer form (`outputSchema`) with `structuredContent`; amounts in major units. Merchant or accounting keys. |
 | `vipps_list_sales` | read | Every sale (capture or refund) of one ledger date, with order lines and VAT. Accounting keys only, production only. |
 | `vipps_get_sale` | read | One sale by the business's `reference` or by Vipps MobilePay's `pspReference`, with order lines and VAT. Accounting keys only, production only. |
 | `vipps_get_payment` | read | One ePayment payment by reference, with its events. |

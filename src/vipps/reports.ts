@@ -149,7 +149,7 @@ async function readLedgerDate(
  * endpoint), and with `hasMore` a non-empty `cursor`. Anything else refuses the report: a page that does not say
  * positively that the date is closed and that there is no more is never taken for the whole date.
  */
-function reportPage(answer: unknown):
+export function reportPage(answer: unknown):
   | { items: unknown[]; tryLater: boolean; hasMore: false }
   | { items: unknown[]; tryLater: boolean; hasMore: true; cursor: string } {
   if (!answer || typeof answer !== 'object' || Array.isArray(answer)) throw unexpected('a report');

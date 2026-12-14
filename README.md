@@ -23,6 +23,11 @@ Uses `vipps_get_funds_summary`.
 
 Uses `vipps_list_transactions`.
 
+**"What have we sold this week?"**
+> 23,480.00 kr. from 214 sales in the last seven days. Saturday was the best day with 6,120.00 kr.
+
+Uses `vipps_sales_by_day`.
+
 **"Has order 10482 been paid?"**
 > Yes. The customer approved 649.00 kr. on Monday at 14.02, and it was captured the same day.
 
